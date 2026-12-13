@@ -1,0 +1,12 @@
+.git
+.github
+.gitignore
+.claude
+.dockerignore
+Dockerfile
+README.md
+deploy
+node_modules
+package.json
+package-lock.json
+timer.test.js

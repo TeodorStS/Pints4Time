@@ -1,0 +1,177 @@
+:root {
+  /* Replaced by app.js with the chosen beer's colours. */
+  --page: #dba53a;
+  --ink: #1d1109;
+  --body: #24100b;
+  --edge: #120605;
+  --foam: #f1dfbd;
+  --slab: Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", "Sitka Text", serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+/* ---------- The bar and the glass ---------- */
+
+.stage {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 2rem 1rem 0;
+  border-bottom: 3.5rem solid var(--ink);
+}
+
+#pint { display: block; width: 100%; height: 100%; max-height: 46rem; }
+#pint { --surface: 72px; --foam-scale: 1; }
+
+.glass { fill: rgb(255 255 255 / 0.22); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.handle { fill: none; stroke: var(--ink); stroke-width: 15; }
+.highlight { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; opacity: 0.28; }
+.dimples { fill: rgb(255 255 255 / 0.13); stroke: rgb(255 255 255 / 0.3); stroke-width: 1.5; }
+.stop-body { stop-color: var(--body); }
+.stop-edge { stop-color: var(--edge); }
+.foam { fill: var(--foam); transform: scaleY(var(--foam-scale)); }
+#lacing { fill: var(--foam); opacity: 0.75; }
+
+/* The two transforms cancel out, so the lacing stays put while its clip moves. */
+.level { transform: translateY(var(--surface)); }
+.counter-level { transform: translateY(calc(var(--surface) * -1)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pouring :is(.level, .counter-level, .foam) { transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1); }
+}
+
+#bubbles circle {
+  fill: var(--foam);
+  opacity: 0.6;
+  transform: translateY(var(--rest));
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rise linear infinite paused;
+  }
+}
+#bubbles.cascade circle { opacity: 0.4; animation-direction: reverse; }
+[data-status="running"] #bubbles circle { animation-play-state: running; }
+
+@keyframes rise {
+  from { transform: translateY(320px); }
+  to { transform: translateY(0); }
+}
+
+.marks line { stroke: var(--ink); stroke-width: 2; }
+.marks text { fill: var(--ink); font: 600 11px var(--slab); text-anchor: end; }
+
+/* ---------- Controls ---------- */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.1rem;
+  max-width: 36rem;
+  padding: 1.25rem 2.5rem 1.25rem 1rem;
+}
+
+h1 { margin: 0; font: 700 1.25rem/1.2 var(--slab); }
+
+.time {
+  font: 700 clamp(4.5rem, min(11vw, 17vh), 8.5rem)/0.95 var(--slab);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+.sub { margin-top: 0.5rem; font-size: 1.25rem; }
+#percent { font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 0.5rem; }
+[data-status="finished"] #status {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  background: var(--ink);
+  color: var(--page);
+  font-weight: 700;
+}
+
+.actions, .row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+button, .chip span, #custom {
+  min-height: 2.75rem;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+button { cursor: pointer; font-size: 1.125rem; padding-inline: 1.5rem; }
+button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.primary { background: var(--ink); color: var(--page); min-width: 10rem; }
+.primary:hover { background: color-mix(in srgb, var(--ink) 85%, var(--page)); }
+
+form { display: grid; gap: 0.9rem; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 0.4rem; font-weight: 700; }
+fieldset:disabled .row { opacity: 0.5; }
+
+/* Radios stay in the page for keyboard and screen reader use; their label is the visible control. */
+.chip, .choice { position: relative; cursor: pointer; }
+.chip input, .choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.chip span { display: block; }
+.chip :checked + span { background: var(--ink); color: var(--page); }
+fieldset:disabled .chip { cursor: not-allowed; }
+#custom { width: 6rem; }
+#custom[aria-invalid="true"] { border-style: dashed; }
+.error, .hint { margin: 0.4rem 0 0; }
+.error { font-weight: 700; }
+
+.beers { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.25rem 0.5rem; }
+.glasses { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.25rem; }
+
+.choice { display: flex; align-items: center; gap: 0.7rem; padding: 0.3rem 0.4rem; border: 2px solid transparent; border-radius: 6px; }
+.choice:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.choice:has(:checked) { border-color: var(--ink); }
+.choice-text { display: grid; line-height: 1.25; }
+.choice small { font-size: 0.8125rem; }
+
+.swatch {
+  flex: none;
+  width: 1.6rem;
+  height: 2.1rem;
+  border: 2px solid var(--ink);
+  border-radius: 2px 2px 5px 5px;
+  background: linear-gradient(var(--swatch-foam) 28%, var(--swatch-beer) 28%);
+}
+.glasses .choice { flex-direction: column; gap: 0.25rem; text-align: center; }
+.glasses b { font-size: 0.8125rem; font-weight: 600; }
+.glass-icon { height: 3.25rem; max-width: 100%; fill: none; stroke: currentColor; stroke-width: 14; stroke-linejoin: round; }
+
+:is(button, #custom):focus-visible,
+.chip input:focus-visible + span,
+.choice:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+@media (max-width: 52rem) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .stage { position: static; height: 46dvh; min-height: 17rem; padding-top: 1rem; border-bottom-width: 0.9rem; }
+  .panel { max-width: none; padding: 1.25rem 1rem 2rem; gap: 1.25rem; }
+  h1 { display: none; }
+  .readout { text-align: center; }
+  .actions { justify-content: center; }
+  .time { font-size: clamp(4rem, 22vw, 7rem); }
+  .beers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .glasses { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pint Timer</title>
+  <meta name="description" content="A countdown timer that drains like a pint.">
+  <meta name="theme-color" content="#dba53a">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <div class="stage">
+      <svg id="pint" viewBox="-142 0 284 346.5" aria-hidden="true">
+        <defs>
+          <clipPath id="inner-clip"><path id="inner-shape"/></clipPath>
+          <!-- These two are in the moving group's coordinates, where y = 0 is the beer's surface. -->
+          <clipPath id="below-surface"><rect x="-150" y="0" width="300" height="400"/></clipPath>
+          <clipPath id="above-surface"><rect x="-150" y="-400" width="300" height="400"/></clipPath>
+          <linearGradient id="beer-fill">
+            <stop offset="0" class="stop-edge"/>
+            <stop offset="0.3" class="stop-body"/>
+            <stop offset="0.7" class="stop-body"/>
+            <stop offset="1" class="stop-edge"/>
+          </linearGradient>
+        </defs>
+        <path id="handle" class="handle"/>
+        <path id="outer-shape" class="glass"/>
+        <g clip-path="url(#inner-clip)">
+          <g class="level">
+            <g clip-path="url(#above-surface)"><g class="counter-level" id="lacing"></g></g>
+            <rect id="beer" x="-90" y="-1" width="180" height="400" fill="url(#beer-fill)"/>
+            <g clip-path="url(#below-surface)" id="bubbles"></g>
+            <path id="foam" class="foam"/>
+          </g>
+          <g id="dimples" class="dimples"></g>
+        </g>
+        <path id="highlight" class="highlight"/>
+        <g id="marks" class="marks"></g>
+      </svg>
+    </div>
+
+    <div class="panel">
+      <h1>Pint Timer</h1>
+
+      <div class="readout">
+        <div id="time" class="time" role="timer" aria-label="Time remaining">25:00</div>
+        <div class="sub"><span id="percent">100%</span> <span id="status" role="status">Ready to drink</span></div>
+      </div>
+
+      <div class="actions">
+        <button id="toggle" class="primary" type="button">Start</button>
+        <button id="reset" type="button">Reset</button>
+      </div>
+
+      <form id="options">
+        <fieldset id="durations">
+          <legend>Minutes</legend>
+          <div class="row">
+            <label class="chip"><input type="radio" name="duration" value="5"><span>5</span></label>
+            <label class="chip"><input type="radio" name="duration" value="10"><span>10</span></label>
+            <label class="chip"><input type="radio" name="duration" value="25" checked><span>25</span></label>
+            <label class="chip"><input type="radio" name="duration" value="custom"><span>Custom</span></label>
+            <input id="custom" type="number" inputmode="numeric" min="1" max="180" step="1" value="45" required
+              aria-label="Custom minutes, 1 to 180" aria-invalid="false" hidden>
+          </div>
+          <p id="custom-error" class="error" role="alert" hidden></p>
+          <p id="locked" class="hint" hidden>Pause or reset to change the time.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Beer</legend>
+          <div class="beers" id="beers"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Glass</legend>
+          <div class="glasses" id="glasses"></div>
+        </fieldset>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

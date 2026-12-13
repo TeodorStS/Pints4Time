@@ -1,0 +1,8 @@
+# Goes in homelab-stack as pint/docker-compose.yml
+services:
+  pint:
+    build: https://github.com/TeodorStS/Pints4Time.git#main
+    container_name: pint
+    restart: unless-stopped
+    ports:
+      - "172.17.0.1:8094:80"
