@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createTimer, formatTime, getFraction, getPercent, getRemaining, getStatus,
-  minutesToMs, pause, reset, start,
+  advance, createCycle, createTimer, formatTime, getCycleFraction, getCyclePercent,
+  getCycleRemaining, getCycleStatus, getFraction, getPercent, getRemaining, getStatus,
+  minutesToMs, pause, pauseCycle, reset, resetCycle, start, startCycle,
 } from './timer.js';
 
 const MIN = 60_000;
@@ -137,4 +138,104 @@ describe('formatTime', () => {
     [0, '00:00'], [-500, '00:00'], [1, '00:01'], [1000, '00:01'], [1001, '00:02'],
     [59_001, '01:00'], [5 * MIN, '05:00'], [25 * MIN - 1000, '24:59'], [180 * MIN, '180:00'],
   ])('formats %s ms as %s', (ms, text) => expect(formatTime(ms)).toBe(text));
+});
+
+describe('study and break cycle', () => {
+  const S = 20 * MIN;
+  const B = 5 * MIN;
+  const running = () => startCycle(createCycle(S, B), T0);
+  const state = (c, now) => ({
+    phase: advance(c, now).phase,
+    status: getCycleStatus(c, now),
+    fraction: getCycleFraction(c, now),
+    remaining: getCycleRemaining(c, now),
+  });
+
+  it('starts idle, full, in the study phase', () => {
+    expect(state(createCycle(S, B), T0)).toEqual({ phase: 'study', status: 'idle', fraction: 1, remaining: S });
+  });
+
+  it.each([0, -1, NaN, Infinity])('rejects a break of %s', (ms) => {
+    expect(() => createCycle(S, ms)).toThrow(RangeError);
+  });
+
+  it('drains while studying', () => {
+    expect(state(running(), T0 + 5 * MIN)).toMatchObject({ phase: 'study', status: 'running', fraction: 0.75, remaining: 15 * MIN });
+  });
+
+  it('switches to the break the moment study ends, with an empty glass', () => {
+    expect(state(running(), T0 + S - 1).phase).toBe('study');
+    expect(state(running(), T0 + S)).toEqual({ phase: 'break', status: 'running', fraction: 0, remaining: B });
+  });
+
+  it('refills during the break', () => {
+    expect(getCycleFraction(running(), T0 + S + B / 2)).toBe(0.5);
+    expect(getCycleFraction(running(), T0 + S + B - 1)).toBeCloseTo(1, 4);
+  });
+
+  it('goes back to a full glass and a new study session after the break', () => {
+    const after = T0 + S + B;
+    expect(state(running(), after)).toEqual({ phase: 'study', status: 'running', fraction: 1, remaining: S });
+    expect(advance(running(), after).rounds).toBe(1);
+  });
+
+  it('counts the time already spent in the next phase, so none is lost', () => {
+    expect(state(running(), T0 + S + 2 * MIN)).toMatchObject({ phase: 'break', remaining: 3 * MIN });
+  });
+
+  it('catches up across several phases after a long sleep', () => {
+    const woke = T0 + 3 * (S + B) + 10 * MIN;
+    expect(state(running(), woke)).toMatchObject({ phase: 'study', remaining: 10 * MIN });
+    expect(advance(running(), woke).rounds).toBe(3);
+  });
+
+  it('reports the percent full in both phases', () => {
+    expect(getCyclePercent(running(), T0 + S / 2)).toBe(50);
+    expect(getCyclePercent(running(), T0 + S)).toBe(0);
+    expect(getCyclePercent(running(), T0 + S + B / 2)).toBe(50);
+    expect(getCyclePercent(running(), T0 + S + B - 1)).toBe(99);
+  });
+
+  it('pauses and resumes in the break without losing time', () => {
+    const paused = pauseCycle(running(), T0 + S + MIN);
+    expect(state(paused, T0 + 99 * MIN)).toMatchObject({ phase: 'break', status: 'paused', remaining: 4 * MIN });
+    const resumed = startCycle(paused, T0 + 99 * MIN);
+    expect(getCycleRemaining(resumed, T0 + 100 * MIN)).toBe(3 * MIN);
+  });
+
+  it('pauses in study and resumes where it stopped', () => {
+    const paused = pauseCycle(running(), T0 + 8 * MIN);
+    const resumed = startCycle(paused, T0 + 60 * MIN);
+    expect(getCycleRemaining(resumed, T0 + 62 * MIN)).toBe(10 * MIN);
+  });
+
+  it('settles on the next phase before pausing one that has already ended', () => {
+    const paused = pauseCycle(running(), T0 + S + MIN);
+    expect(advance(paused, T0 + S + MIN).phase).toBe('break');
+  });
+
+  it('resets to an idle study session, whatever phase it was in', () => {
+    const fresh = resetCycle(running());
+    expect(fresh).toEqual(createCycle(S, B));
+    expect(state(resetCycle(advance(running(), T0 + S + MIN)), T0 + S + MIN).status).toBe('idle');
+  });
+
+  it('ignores a second start', () => {
+    const c = running();
+    expect(startCycle(c, T0 + MIN)).toBe(c);
+  });
+
+  it('does not modify the state it is given', () => {
+    const c = Object.freeze(running());
+    advance(c, T0 + 3 * (S + B));
+    pauseCycle(c, T0 + MIN);
+    expect(getCycleStatus(c, T0)).toBe('running');
+    expect(c.rounds).toBe(0);
+  });
+
+  it('with no break, behaves like the plain timer and stops at empty', () => {
+    const c = startCycle(createCycle(S), T0);
+    expect(state(c, T0 + S + 5 * MIN)).toEqual({ phase: 'study', status: 'finished', fraction: 0, remaining: 0 });
+    expect(advance(c, T0 + S + 5 * MIN)).toBe(c);
+  });
 });

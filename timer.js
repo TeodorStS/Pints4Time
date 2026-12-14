@@ -70,3 +70,77 @@ export function formatTime(ms) {
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
+
+// ---------- Study / break cycles ----------
+// A cycle alternates a study timer (the glass drains) with a break timer (the
+// glass pours back up), forever. With no break (breakMs = null) it is just the
+// plain timer above and stops at empty. Still no DOM and no clock of its own.
+
+export function createCycle(studyMs, breakMs = null) {
+  if (breakMs !== null && (!Number.isFinite(breakMs) || breakMs <= 0)) {
+    throw new RangeError('Break must be a positive number of milliseconds');
+  }
+  return { studyMs, breakMs, phase: 'study', rounds: 0, timer: createTimer(studyMs) };
+}
+
+/**
+ * Moves on to the next phase if the current one has run out. The next phase
+ * starts at the moment the last one ended, not at `now`, so no time is lost when
+ * a tab was asleep, and several phases can pass in a single call.
+ */
+export function advance(cycle, now) {
+  if (cycle.breakMs === null) return cycle;
+  let current = cycle;
+  while (getStatus(current.timer, now) === 'finished' && current.timer.endsAt !== null) {
+    const handoverAt = current.timer.endsAt;
+    const toBreak = current.phase === 'study';
+    current = {
+      ...current,
+      phase: toBreak ? 'break' : 'study',
+      rounds: toBreak ? current.rounds + 1 : current.rounds, // study sessions completed
+      timer: start(createTimer(toBreak ? current.breakMs : current.studyMs), handoverAt),
+    };
+  }
+  return current;
+}
+
+/** 'idle' | 'running' | 'paused' | 'finished' ('finished' only happens without a break) */
+export function getCycleStatus(cycle, now) {
+  return getStatus(advance(cycle, now).timer, now);
+}
+
+export function getCycleRemaining(cycle, now) {
+  return getRemaining(advance(cycle, now).timer, now);
+}
+
+/** How full the glass is: drains during study, refills during the break. */
+export function getCycleFraction(cycle, now) {
+  const current = advance(cycle, now);
+  const fraction = getFraction(current.timer, now);
+  return current.phase === 'study' ? fraction : 1 - fraction;
+}
+
+/** Whole percent full. Rounded so 0% only means empty, and 100% only means full. */
+export function getCyclePercent(cycle, now) {
+  const current = advance(cycle, now);
+  if (current.phase === 'study') return getPercent(current.timer, now);
+  const { durationMs } = current.timer;
+  return Math.floor(((durationMs - getRemaining(current.timer, now)) * 100) / durationMs);
+}
+
+export function startCycle(cycle, now) {
+  const current = advance(cycle, now);
+  const timer = start(current.timer, now);
+  return timer === current.timer ? current : { ...current, timer };
+}
+
+export function pauseCycle(cycle, now) {
+  const current = advance(cycle, now);
+  const timer = pause(current.timer, now);
+  return timer === current.timer ? current : { ...current, timer };
+}
+
+/** Back to a full glass at the start of the first study session. */
+export function resetCycle(cycle) {
+  return createCycle(cycle.studyMs, cycle.breakMs);
+}

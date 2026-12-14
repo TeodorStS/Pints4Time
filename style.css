@@ -75,6 +75,21 @@ main {
   to { transform: translateY(0); }
 }
 
+.stream { opacity: 0; }
+[data-phase="break"][data-status="running"] .stream { opacity: 1; }
+.stream-body { stroke: var(--body); stroke-width: 5; }
+.stream-flow {
+  stroke: var(--foam);
+  stroke-width: 2;
+  stroke-dasharray: 9 13;
+  opacity: 0.55;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pour-flow 0.5s linear infinite;
+  }
+}
+@keyframes pour-flow { to { stroke-dashoffset: -22; } }
+
 .marks line { stroke: var(--ink); stroke-width: 2; }
 .marks text { fill: var(--ink); font: 600 11px var(--slab); text-anchor: end; }
 
@@ -126,7 +141,7 @@ button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 form { display: grid; gap: 0.9rem; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 0.4rem; font-weight: 700; }
-fieldset:disabled .row { opacity: 0.5; }
+fieldset:disabled .row, fieldset:disabled .hint { opacity: 0.5; }
 
 /* Radios stay in the page for keyboard and screen reader use; their label is the visible control. */
 .chip, .choice { position: relative; cursor: pointer; }
@@ -137,6 +152,7 @@ fieldset:disabled .chip { cursor: not-allowed; }
 #custom { width: 6rem; }
 #custom[aria-invalid="true"] { border-style: dashed; }
 .error, .hint { margin: 0.4rem 0 0; }
+form > .hint { margin: 0; }
 .error { font-weight: 700; }
 
 .beers { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.25rem 0.5rem; }

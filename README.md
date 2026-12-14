@@ -17,7 +17,12 @@ based on general beer styles; the project isn't affiliated with any brewery.
 | `app.js` | Draws the pint and wires up the controls |
 | `deploy/` | Compose file and Nginx config for homelab-stack |
 
-Your beer, glass and duration are remembered in the browser (localStorage).
+**Pour break:** switch it on (5, 10 or 15 minutes) and the timer becomes a study
+cycle. The glass drains while you study, then pours back up while you rest, and
+it keeps going until you pause or reset. For example, 20 minutes of study with a
+5 minute pour. With the break off, the glass just empties and stops.
+
+Your beer, glass and times are remembered in the browser (localStorage).
 
 ## Run it locally
 

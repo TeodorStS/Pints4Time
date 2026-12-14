@@ -11,20 +11,27 @@ const el = {
   pint: $('pint'), time: $('time'), percent: $('percent'), status: $('status'),
   toggle: $('toggle'), reset: $('reset'), options: $('options'), durations: $('durations'),
   custom: $('custom'), customError: $('custom-error'), locked: $('locked'),
+  breaks: $('breaks'), stream: document.querySelectorAll('.stream line'),
 };
 
 const prefs = loadPrefs();
-let timer = T.createTimer(T.minutesToMs(prefs.minutes));
-let shownStatus = null;
+let cycle = makeCycle();
+let shownKey = null;
+
+function makeCycle() {
+  const breakMs = prefs.breakMinutes ? T.minutesToMs(prefs.breakMinutes) : null;
+  return T.createCycle(T.minutesToMs(prefs.minutes), breakMs);
+}
 
 // ---------- Saved choices ----------
 
 function loadPrefs() {
-  const defaults = { beer: 'stout', glass: 'tulip', minutes: 25 };
+  const defaults = { beer: 'stout', glass: 'tulip', minutes: 25, breakMinutes: 0 };
   try {
     const saved = { ...defaults, ...JSON.parse(localStorage.getItem(STORAGE_KEY)) };
     if (!Object.hasOwn(BEERS, saved.beer) || !Object.hasOwn(GLASSES, saved.glass)) return defaults;
     T.minutesToMs(saved.minutes); // throws if out of range
+    if (![0, 5, 10, 15].includes(saved.breakMinutes)) return defaults;
     return saved;
   } catch {
     return defaults;
@@ -96,14 +103,17 @@ function drawLacing() {
 }
 
 function drawMarks() {
-  // Etched lines at 3/4, 1/2 and 1/4, labelled with the time left when the beer gets there.
+  // Etched lines at 3/4, 1/2 and 1/4. While studying they show the time left when the
+  // beer drains to that line; during a break, the time left until it has filled back up.
   const { outer } = GLASSES[prefs.glass];
+  const breaking = cycle.phase === 'break';
+  const phaseMs = breaking ? cycle.breakMs : cycle.studyMs;
   $('marks').replaceChildren(...[0.75, 0.5, 0.25].flatMap((fraction) => {
     const y = surfaceAt(fraction);
     const x = -halfWidthAt(outer, y) - 5;
     return [
       svg('line', { x1: x, x2: x - 12, y1: y, y2: y }),
-      svg('text', { x: x - 16, y: y + 4 }, T.formatTime(timer.durationMs * fraction)),
+      svg('text', { x: x - 16, y: y + 4 }, T.formatTime(phaseMs * (breaking ? 1 - fraction : fraction))),
     ];
   }));
 }
@@ -134,37 +144,50 @@ function drawDrink() {
 
 // ---------- Rendering the timer ----------
 
-const STATUS_TEXT = {
-  idle: 'Ready to drink',
-  running: 'Going down',
-  paused: 'Paused',
-  finished: 'Glass empty. Time’s up!',
-};
 const TOGGLE_TEXT = { idle: 'Start', running: 'Pause', paused: 'Resume', finished: 'Pour another' };
+
+function statusText(status, phase, round) {
+  if (cycle.breakMs === null) {
+    return { idle: 'Ready to drink', running: 'Going down', paused: 'Paused', finished: 'Glass empty. Time’s up!' }[status];
+  }
+  if (status === 'idle') return 'Ready to study';
+  const where = phase === 'study' ? `Study, round ${round}` : 'Break, pouring a fresh pint';
+  return status === 'paused' ? `Paused. ${where}` : where;
+}
 
 function render() {
   const now = Date.now();
-  const status = T.getStatus(timer, now);
-  const fraction = T.getFraction(timer, now);
-  const time = T.formatTime(T.getRemaining(timer, now));
+  cycle = T.advance(cycle, now); // may move from study to break, or back
+  const { phase } = cycle;
+  const status = T.getCycleStatus(cycle, now);
+  const fraction = T.getCycleFraction(cycle, now);
+  const time = T.formatTime(T.getCycleRemaining(cycle, now));
+  const surface = surfaceAt(fraction);
 
-  el.pint.style.setProperty('--surface', `${surfaceAt(fraction).toFixed(2)}px`);
+  el.pint.style.setProperty('--surface', `${surface.toFixed(2)}px`);
   el.pint.style.setProperty('--foam-scale', (0.25 + 0.75 * fraction).toFixed(3));
+  for (const line of el.stream) line.setAttribute('y2', surface.toFixed(1)); // pour reaches the beer
   el.time.textContent = time;
-  el.percent.textContent = `${T.getPercent(timer, now)}%`;
+  el.percent.textContent = `${T.getCyclePercent(cycle, now)}%`;
 
+  const label = phase === 'break' ? 'Break ' : '';
   const title = {
-    idle: 'Pint Timer', running: `${time} · Pint Timer`,
+    idle: 'Pint Timer', running: `${label}${time} · Pint Timer`,
     paused: `Paused ${time} · Pint Timer`, finished: 'Glass empty! · Pint Timer',
   }[status];
   if (document.title !== title) document.title = title;
 
-  if (status === shownStatus) return;
-  shownStatus = status;
+  const round = cycle.rounds + (phase === 'study' ? 1 : 0);
+  const key = `${status}|${phase}|${round}|${cycle.breakMs}`;
+  if (key === shownKey) return;
+  if (!shownKey || shownKey.split('|')[1] !== phase) drawMarks();
+  shownKey = key;
   document.body.dataset.status = status;
-  el.status.textContent = STATUS_TEXT[status];
+  document.body.dataset.phase = phase;
+  el.status.textContent = statusText(status, phase, round);
   el.toggle.textContent = TOGGLE_TEXT[status];
   el.durations.disabled = status === 'running';
+  el.breaks.disabled = status === 'running';
   el.locked.hidden = status !== 'running';
 }
 
@@ -192,15 +215,18 @@ function readMinutes() {
   return Number(isCustom ? el.custom.value : choice);
 }
 
-/** Applies the chosen duration. Returns false if it is invalid. */
-function applyDuration() {
+/** Applies the chosen study and break times. Returns false if they are invalid. */
+function applySettings() {
   const minutes = readMinutes();
   if (minutes === null) return false;
-  const durationMs = T.minutesToMs(minutes);
-  if (durationMs === timer.durationMs) return true; // keep a paused timer's progress
+  const breakMinutes = Number(el.options.elements.break.value);
+  const studyMs = T.minutesToMs(minutes);
+  const breakMs = breakMinutes ? T.minutesToMs(breakMinutes) : null;
+  if (studyMs === cycle.studyMs && breakMs === cycle.breakMs) return true; // keep a paused timer's progress
   prefs.minutes = minutes;
+  prefs.breakMinutes = breakMinutes;
   savePrefs();
-  timer = T.createTimer(durationMs);
+  cycle = T.createCycle(studyMs, breakMs);
   pour();
   drawMarks();
   render();
@@ -209,39 +235,41 @@ function applyDuration() {
 
 el.toggle.addEventListener('click', () => {
   const now = Date.now();
-  if (T.getStatus(timer, now) === 'running') {
-    timer = T.pause(timer, now);
+  if (T.getCycleStatus(cycle, now) === 'running') {
+    cycle = T.pauseCycle(cycle, now);
   } else {
-    if (!applyDuration()) {
+    if (!applySettings()) {
       el.custom.focus();
       return;
     }
-    if (T.getStatus(timer, now) === 'finished') {
-      timer = T.reset(timer);
+    if (T.getCycleStatus(cycle, now) === 'finished') {
+      cycle = T.resetCycle(cycle);
       pour();
     }
-    timer = T.start(timer, now);
+    cycle = T.startCycle(cycle, now);
   }
   render();
 });
 
 el.reset.addEventListener('click', () => {
-  timer = T.reset(timer);
+  cycle = T.resetCycle(cycle);
   pour();
   render();
 });
 
 // 'change' rather than 'input', so half-typed numbers are not flagged or applied.
-el.durations.addEventListener('change', (event) => {
-  applyDuration();
-  if (event.target.value === 'custom') el.custom.select();
-});
+for (const group of [el.durations, el.breaks]) {
+  group.addEventListener('change', (event) => {
+    applySettings();
+    if (event.target.value === 'custom') el.custom.select();
+  });
+}
 
 // Enter in the custom field commits the value instead of reloading the page.
 el.options.noValidate = true;
 el.options.addEventListener('submit', (event) => {
   event.preventDefault();
-  applyDuration();
+  applySettings();
 });
 
 function choice(name, value, checked, picture, title, detail) {
@@ -295,6 +323,7 @@ buildPickers();
 const isPreset = [...el.options.elements.duration].some((radio) => radio.value === String(prefs.minutes));
 if (!isPreset) el.custom.value = prefs.minutes;
 el.options.elements.duration.value = isPreset ? String(prefs.minutes) : 'custom';
+el.options.elements.break.value = String(prefs.breakMinutes);
 readMinutes();
 drawDrink();
 render();

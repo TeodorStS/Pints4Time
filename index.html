@@ -38,6 +38,10 @@
           <g id="dimples" class="dimples"></g>
         </g>
         <path id="highlight" class="highlight"/>
+        <g id="stream" class="stream">
+          <line class="stream-body" x1="0" x2="0" y1="0" y2="72"/>
+          <line class="stream-flow" x1="0" x2="0" y1="0" y2="72"/>
+        </g>
         <g id="marks" class="marks"></g>
       </svg>
     </div>
@@ -61,14 +65,26 @@
           <div class="row">
             <label class="chip"><input type="radio" name="duration" value="5"><span>5</span></label>
             <label class="chip"><input type="radio" name="duration" value="10"><span>10</span></label>
+            <label class="chip"><input type="radio" name="duration" value="20"><span>20</span></label>
             <label class="chip"><input type="radio" name="duration" value="25" checked><span>25</span></label>
             <label class="chip"><input type="radio" name="duration" value="custom"><span>Custom</span></label>
             <input id="custom" type="number" inputmode="numeric" min="1" max="180" step="1" value="45" required
               aria-label="Custom minutes, 1 to 180" aria-invalid="false" hidden>
           </div>
           <p id="custom-error" class="error" role="alert" hidden></p>
-          <p id="locked" class="hint" hidden>Pause or reset to change the time.</p>
         </fieldset>
+
+        <fieldset id="breaks">
+          <legend>Pour break</legend>
+          <div class="row">
+            <label class="chip"><input type="radio" name="break" value="0" checked><span>Off</span></label>
+            <label class="chip"><input type="radio" name="break" value="5"><span>5</span></label>
+            <label class="chip"><input type="radio" name="break" value="10"><span>10</span></label>
+            <label class="chip"><input type="radio" name="break" value="15"><span>15</span></label>
+          </div>
+          <p class="hint">When the glass empties, it pours back up while you rest, then you go again.</p>
+        </fieldset>
+        <p id="locked" class="hint" hidden>Pause or reset to change the settings.</p>
 
         <fieldset>
           <legend>Beer</legend>
