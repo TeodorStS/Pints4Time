@@ -1,6 +1,6 @@
 FROM nginx:1.27-alpine
 
-COPY index.html style.css app.js timer.js pour.js drinks.js favicon.svg /usr/share/nginx/html/
+COPY index.html style.css app.js timer.js pour.js tilt.js drinks.js favicon.svg /usr/share/nginx/html/
 
 EXPOSE 80
 

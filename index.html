@@ -13,7 +13,7 @@
 <body>
   <main>
     <div class="stage">
-      <svg id="pint" viewBox="-142 0 284 346.5" aria-hidden="true">
+      <svg id="pint" viewBox="-142 -30 284 376.5" aria-hidden="true">
         <defs>
           <clipPath id="inner-clip"><path id="inner-shape"/></clipPath>
           <!-- These two are in the moving group's coordinates, where y = 0 is the beer's surface.
@@ -29,13 +29,13 @@
         </defs>
 
         <!-- The glass group tilts during the pour. Inside it, "untilt" turns the beer back
-             so its surface stays level, and "pool-shift" raises it a little so beer collects
-             in the low corner. "relace" turns the foam clinging to the wall back with the glass. -->
+             so its surface stays level, and "level-shift" puts that surface at the right height for
+             the amount of beer in the tilted glass. "relace" turns the foam clinging to the wall back. -->
         <g id="glass">
           <path id="handle" class="handle"/>
           <path id="outer-shape" class="glass"/>
           <g clip-path="url(#inner-clip)">
-            <g id="untilt"><g id="pool-shift">
+            <g id="untilt"><g id="level-shift">
               <g class="level">
                 <g clip-path="url(#above-surface)"><g class="counter-level"><g id="relace"><g id="lacing"></g></g></g></g>
                 <rect id="beer" x="-300" y="-1" width="600" height="800" fill="url(#beer-fill)"/>
@@ -48,13 +48,21 @@
           <path id="highlight" class="highlight"/>
         </g>
 
-        <g id="spout" class="spout" hidden>
-          <rect x="-15" y="0" width="30" height="9" rx="3"/>
-          <rect x="-5" y="8" width="10" height="8" rx="1.5"/>
+        <!-- The tap, the stream and the splash where it lands. All placed by app.js. -->
+        <g id="tap" class="tap" hidden>
+          <rect class="tap-pipe" x="-5" y="-190" width="10" height="170"/>
+          <path class="tap-handle" d="M7 -48 L17 -78 a5.5 5.5 0 0 1 10.6 3.4 L16.5 -46 Z"/>
+          <rect class="tap-body" x="-17" y="-52" width="34" height="26" rx="7"/>
+          <path class="tap-nozzle" d="M-8.5 -29 H8.5 L6 0 H-6 Z"/>
+          <rect class="tap-shine" x="-12.5" y="-47.5" width="4.5" height="15" rx="2.25"/>
         </g>
-        <g id="stream" class="stream" hidden>
-          <line class="stream-body"/>
-          <line class="stream-shine"/>
+        <path id="rivulet" class="rivulet" hidden/>
+        <path id="stream" class="stream" hidden/>
+        <path id="stream-shine" class="stream-shine" hidden/>
+        <g id="splash" class="splash" hidden>
+          <ellipse cx="0" cy="0" rx="9.5" ry="3.6"/>
+          <ellipse cx="-7.5" cy="-2" rx="4.5" ry="2.8"/>
+          <ellipse cx="7" cy="-2.6" rx="4" ry="2.4"/>
         </g>
         <g id="marks" class="marks"></g>
       </svg>

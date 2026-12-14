@@ -1,18 +1,19 @@
 // Draws the pint and wires up the controls. All time calculations live in timer.js.
 import * as T from './timer.js';
-import { BEERS, GLASSES, halfWidthAt, highlightPath, profilePath } from './drinks.js';
+import { BEERS, GLASSES, halfWidthAt, highlightPath, profilePath, profilePolygon } from './drinks.js';
 import { REST_POSE, getPourPose } from './pour.js';
+import { areaBelow, surfaceForArea, turnPoint, verticalCrossings } from './tilt.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STORAGE_KEY = 'pint-timer';
 const RIM_GAP = 6; // space between the top of a full head and the rim
 
-// The tilt-and-pour at the start of a break (timeline and easing are in pour.js).
-const PIVOT_Y = 300;   // the glass tilts about a point low on its body, as if held there
-const TILT_DEG = 28;
-const POOL_DEPTH = 30; // how deep the beer gets in the low corner while pouring
-const SPOUT_Y = 16;    // bottom of the tap nozzle
+// The pour during a break (timeline and easing are in pour.js).
+const PIVOT_Y = 300;      // the glass tilts about a point low on its body, as if held there
+const TILT_DEG = 32;
+const SPILL_MARGIN = 10;  // the beer is never allowed closer than this to the low edge of the rim
+const TAP_GAP = 16;       // how far the tap's nozzle sits above the glass's rim
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const el = {
@@ -25,7 +26,7 @@ const el = {
 const prefs = loadPrefs();
 let cycle = makeCycle();
 let shownKey = null;
-let rig = null;          // where things go when the glass is tilted; built in drawDrink
+let rig = null;          // the current glass as geometry, for the pour; built in drawDrink
 let poseWasRest = false;
 let frameRequest = 0;
 
@@ -154,47 +155,62 @@ function drawDrink() {
   drawBubbles(beer);
   drawLacing();
   drawMarks();
-  rig = buildRig();
+  rig = { inner: profilePolygon(glass.inner), outer: glass.outer, rim: { y: glass.inner[0][0], half: glass.inner[0][1] } };
 }
 
-// ---------- The tilt-and-pour ----------
+// ---------- The pour ----------
 
-/** Works out, for the current glass, where it ends up when tilted and where the stream lands. */
-function buildRig() {
-  const { inner, outer } = GLASSES[prefs.glass];
-  const radians = (TILT_DEG * Math.PI) / 180;
-  const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
-  // Where a point of the glass goes when tilted about the pivot (before moving the glass aside).
-  const turn = (x, y) => ({ x: x * cos - (y - PIVOT_Y) * sin, y: PIVOT_Y + x * sin + (y - PIVOT_Y) * cos });
-  const lowest = (profile) => Math.max(...profile.flatMap(([y, x]) => [turn(x, y).y, turn(-x, y).y]));
+/** Where the glass sits when tilted by `amount` (0 = upright, 1 = fully tilted). */
+function placement(amount) {
+  const deg = TILT_DEG * amount;
+  const turn = (x, y) => turnPoint([x, y], deg, PIVOT_Y);
+  const { rim, outer } = rig;
+  const shift = -Math.max(0, turn(rim.half, rim.y)[0] - 128); // lean left so the rim stays on screen
+  const lowest = Math.max(...outer.flatMap(([y, x]) => [turn(x, y)[1], turn(-x, y)[1]]));
+  const lift = -Math.max(0, lowest - outer.at(-1)[0]); // keep the base from dipping below the bar
+  const world = ([x, y]) => {
+    const [wx, wy] = turn(x, y);
+    return [wx + shift, wy + lift];
+  };
+  return { deg, shift, lift, world, rimLeft: world([-rim.half, rim.y]), rimRight: world([rim.half, rim.y]) };
+}
 
-  const [rimY, rimHalf] = inner[0];
-  const rimRight = turn(rimHalf, rimY);
-  const rimLeft = turn(-rimHalf, rimY);
-  const shiftX = -Math.max(0, rimRight.x - 128); // lean left so the rim stays on screen
-  const lift = -Math.max(0, lowest(outer) - 343); // keep the base from dipping below the bar
+/**
+ * Everything about the glass at one moment: its placement, the polygon of its inside, and the
+ * height of the beer's surface. The surface comes from how much beer there is, so it sits where
+ * it really would in a tilted glass instead of simply sliding up.
+ */
+function frameFor(amount, fraction) {
+  const place = placement(amount);
+  const upright = surfaceAt(fraction);
+  const poly = rig.inner.map(place.world);
+  const surface = amount > 0 ? surfaceForArea(poly, areaBelow(rig.inner, upright)) : upright;
+  return { ...place, poly, surface, dy: amount > 0 ? surface - place.lift - upright : 0 };
+}
 
-  // The stream drops from the tap, through the opening, onto the lower wall of the glass.
-  const streamX = shiftX + rimLeft.x + 0.62 * (rimRight.x - rimLeft.x);
-  const wall = inner.map(([y, x]) => ({ x: turn(x, y).x + shiftX, y: turn(x, y).y + lift }));
-  let endY = rimLeft.y + lift + 70;
-  for (let i = 0; i < wall.length - 1; i++) {
-    const [a, b] = [wall[i], wall[i + 1]];
-    if (a.x >= streamX && b.x <= streamX && a.x !== b.x) {
-      endY = a.y + ((streamX - a.x) * (b.y - a.y)) / (b.x - a.x);
-      break;
-    }
+/** Straightens the glass as far as needed to keep the beer from reaching the low edge of the rim. */
+function limitForSpill(amount, fraction) {
+  const volume = areaBelow(rig.inner, surfaceAt(fraction));
+  const clearance = (a) => {
+    const place = placement(a);
+    const surface = surfaceForArea(rig.inner.map(place.world), volume);
+    return surface - Math.max(place.rimLeft[1], place.rimRight[1]) - SPILL_MARGIN;
+  };
+  if (clearance(amount) >= 0) return amount;
+  let [fits, spills] = [0, amount];
+  for (let i = 0; i < 16; i++) {
+    const middle = (fits + spills) / 2;
+    if (clearance(middle) >= 0) fits = middle;
+    else spills = middle;
   }
-  // How far the beer's surface has to rise for a little to pool in the lowest corner.
-  const poolMax = Math.max(0, beerRange().empty - (lowest(inner) + lift) + POOL_DEPTH);
-  return { shiftX, lift, streamX, endY, poolMax };
+  return fits;
 }
 
 /** Where we are in the pour, from how far into the break the timer is. */
 function currentPose(now) {
   if (reducedMotion.matches || cycle.phase !== 'break') return REST_POSE;
-  const elapsed = (cycle.timer.durationMs - T.getRemaining(cycle.timer, now)) / 1000;
-  return getPourPose(elapsed);
+  const total = cycle.timer.durationMs / 1000;
+  return getPourPose(total - T.getRemaining(cycle.timer, now) / 1000, total);
 }
 
 function setTransform(node, value) {
@@ -202,32 +218,64 @@ function setTransform(node, value) {
   else node.removeAttribute('transform');
 }
 
-function applyPose(pose) {
+function applyPose(pose, fraction) {
   const n = (value) => value.toFixed(2);
-  const tilt = TILT_DEG * pose.tilt;
-  const lift = rig.lift * pose.tilt;
-  const pool = rig.poolMax * pose.pool;
-  const dy = -lift - pool; // keeps the beer's surface level, and a little above the low corner
-  const turned = pose.tilt > 0;
+  const amount = pose.tilt > 0 ? limitForSpill(pose.tilt, fraction) : 0;
+  const frame = frameFor(amount, fraction);
+  const turned = amount > 0;
   const about = `0 ${PIVOT_Y}`;
 
-  setTransform($('glass'), turned && `translate(${n(rig.shiftX * pose.tilt)} ${n(lift)}) rotate(${n(tilt)} ${about})`);
-  setTransform($('untilt'), turned && `rotate(${n(-tilt)} ${about})`);
-  setTransform($('pool-shift'), (turned || pool > 0) && `translate(0 ${n(dy)})`);
-  setTransform($('relace'), (turned || pool > 0) && `translate(0 ${n(-dy)}) rotate(${n(tilt)} ${about})`);
-  $('marks').style.opacity = n(1 - pose.tilt);
+  setTransform($('glass'), turned && `translate(${n(frame.shift)} ${n(frame.lift)}) rotate(${n(frame.deg)} ${about})`);
+  setTransform($('untilt'), turned && `rotate(${n(-frame.deg)} ${about})`);
+  setTransform($('level-shift'), turned && `translate(0 ${n(frame.dy)})`);
+  setTransform($('relace'), turned && `translate(0 ${n(-frame.dy)}) rotate(${n(frame.deg)} ${about})`);
+  $('marks').style.opacity = n(1 - amount);
 
-  const top = SPOUT_Y + (rig.endY - SPOUT_Y) * pose.tail;
-  const bottom = SPOUT_Y + (rig.endY - SPOUT_Y) * pose.head;
-  $('stream').toggleAttribute('hidden', bottom - top < 0.5);
-  for (const line of $('stream').children) {
-    for (const [name, value] of [['x1', rig.streamX], ['x2', rig.streamX], ['y1', top], ['y2', bottom]]) {
-      line.setAttribute(name, n(value));
-    }
+  const tapShown = pose.spout > 0;
+  $('tap').toggleAttribute('hidden', !tapShown);
+  if (!tapShown) {
+    for (const id of ['stream', 'stream-shine', 'rivulet', 'splash']) $(id).setAttribute('hidden', '');
+    return;
   }
-  $('spout').toggleAttribute('hidden', pose.spout === 0);
-  setTransform($('spout'), `translate(${n(rig.streamX)} 0)`);
-  $('spout').style.opacity = n(pose.spout);
+
+  // The tap hangs just above the rim, over the middle of the opening (a bit toward the low
+  // edge while the glass is tilted, so the stream runs down the wall).
+  const { rimLeft, rimRight } = frame;
+  const across = 0.5 + 0.12 * amount;
+  const x = rimLeft[0] + across * (rimRight[0] - rimLeft[0]);
+  const rimHere = rimLeft[1] + ((x - rimLeft[0]) / (rimRight[0] - rimLeft[0])) * (rimRight[1] - rimLeft[1]);
+  const tip = rimHere - TAP_GAP;
+  setTransform($('tap'), `translate(${n(x)} ${n(tip - (1 - pose.spout) * 180)})`);
+
+  // The stream falls to the beer if there is beer under it, otherwise to the wall of the glass.
+  const [entry, exit] = verticalCrossings(frame.poly, x);
+  const hit = exit === undefined ? tip + 70 : frame.surface < exit ? Math.max(frame.surface, entry) : exit;
+  const top = tip + (hit - tip) * pose.tail;
+  const bottom = tip + (hit - tip) * pose.head;
+  const width = (y) => 9.5 - 3.5 * Math.min(1, (y - tip) / Math.max(hit - tip, 1)); // thins as it falls
+  const [wTop, wBottom] = [width(top) / 2, width(bottom) / 2];
+
+  const streaming = bottom - top >= 1;
+  $('stream').toggleAttribute('hidden', !streaming);
+  $('stream-shine').toggleAttribute('hidden', !streaming);
+  $('stream').setAttribute('d', `M${n(x - wTop)} ${n(top)}H${n(x + wTop)}L${n(x + wBottom)} ${n(bottom)}H${n(x - wBottom)}Z`);
+  $('stream-shine').setAttribute('d', `M${n(x - 1.6)} ${n(top)}V${n(bottom)}`);
+
+  // Where the stream lands on the glass rather than on the beer, it runs down the wall to the beer.
+  const onWall = streaming && bottom >= hit - 0.5 && frame.surface > hit + 2; // the beer is below where it lands
+  $('rivulet').toggleAttribute('hidden', !onWall);
+  if (onWall) {
+    const wall = frame.poly.slice(0, frame.poly.length / 2); // the right-hand side, rim to base
+    const run = [[x, hit], ...wall.filter(([, y]) => y > hit && y < frame.surface)];
+    const below = wall.find(([, y]) => y >= frame.surface);
+    const last = run.at(-1);
+    if (below) run.push([last[0] + ((below[0] - last[0]) * (frame.surface - last[1])) / Math.max(below[1] - last[1], 0.01), frame.surface]);
+    $('rivulet').setAttribute('d', `M${run.map(([px, py]) => `${n(px)} ${n(py)}`).join('L')}`);
+  }
+
+  const landed = streaming && bottom >= hit - 0.5;
+  $('splash').toggleAttribute('hidden', !landed);
+  setTransform($('splash'), landed && `translate(${n(x)} ${n(hit)})`);
 }
 
 // ---------- Rendering the timer ----------
@@ -257,10 +305,11 @@ function render() {
 
   const pose = currentPose(now);
   const resting = pose === REST_POSE;
-  if (!resting || !poseWasRest) applyPose(pose);
+  if (!resting || !poseWasRest) applyPose(pose, fraction);
   poseWasRest = resting;
-  // Smooth frames while the glass is moving; the 100 ms timer is enough the rest of the time.
-  if (!resting && status === 'running' && !frameRequest) {
+  // Smooth frames while things move quickly (the first and last seconds of a break); the
+  // 100 ms timer is plenty for the slow middle.
+  if (pose.busy && status === 'running' && !frameRequest) {
     frameRequest = requestAnimationFrame(() => { frameRequest = 0; render(); });
   }
   el.time.textContent = time;

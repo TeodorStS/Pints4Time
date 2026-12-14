@@ -13,18 +13,22 @@ based on general beer styles; the project isn't affiliated with any brewery.
 |---|---|
 | `timer.js` | All the timer maths. No DOM code and no clock of its own |
 | `timer.test.js` | Vitest tests for `timer.js` |
-| `pour.js` | The timing of the tilt-and-pour at the start of a break (also pure maths, with tests) |
+| `pour.js` | The timing of the pour: tilt in, hold, straighten while still pouring (pure maths, with tests) |
+| `tilt.js` | Geometry for the tilted glass: how high beer sits for a given volume at any angle (pure maths, with tests) |
 | `drinks.js` | Beer colours and glass shapes. Add new ones here |
 | `app.js` | Draws the pint and wires up the controls |
 | `deploy/` | Compose file and Nginx config for homelab-stack |
 
 **Pour break:** switch it on (5, 10, 15 or a custom number of minutes) and the timer
-becomes a study cycle. The glass drains while you study. When it is empty it tilts
-under a tap and is poured full again, waits a few seconds, then stands back up and
-fills the rest of the way while you rest. Then you go again, until you pause or
-reset. For example, 20 minutes of study with a 5 minute break. The break always has
-to be shorter than the study time, so options that don't fit are greyed out. With
-the break off, the glass just empties and stops.
+becomes a study cycle. The glass drains while you study. When it is empty, a tap
+lowers over the glass, which tips and is poured full for the whole break. The beer
+level comes from the amount of beer in the tilted glass, so it rises steadily
+instead of jumping. Near the end of the break the glass straightens while the
+stream keeps running, and the tap lifts away as the last of it lands. Then you go
+again, until you pause or reset. For example, 20 minutes of study with a 5 minute
+break. The break always has to be shorter than the study time, so options that
+don't fit are greyed out. With the break off, the glass just empties and stops.
+With reduced motion turned on, the glass stays upright and the level just rises.
 
 Your beer, glass and times are remembered in the browser (localStorage).
 

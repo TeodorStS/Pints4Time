@@ -130,3 +130,23 @@ export function halfWidthAt(points, y) {
   const [y1, x1] = points[i];
   return x0 + ((x1 - x0) * (y - y0)) / (y1 - y0);
 }
+
+/**
+ * The inside of a glass as a closed polygon of [x, y] points, following the same smooth
+ * curves that profilePath draws. Down the right side, across the base, back up the left,
+ * so the last edge is the opening at the rim.
+ */
+export function profilePolygon(points, steps = 8) {
+  const at = ([p0, p1, p2, p3], t) => {
+    const u = 1 - t;
+    const mix = (i) => u * u * u * p0[i] + 3 * u * u * t * p1[i] + 3 * u * t * t * p2[i] + t * t * t * p3[i];
+    return [mix(0), mix(1)];
+  };
+  const segments = sideSegments(points);
+  const right = [segments[0][0]];
+  for (const segment of segments) {
+    for (let i = 1; i <= steps; i++) right.push(at(segment, i / steps));
+  }
+  const left = right.toReversed().map(([x, y]) => [-x, y]);
+  return [...right, ...left];
+}

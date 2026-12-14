@@ -9,5 +9,4 @@ deploy
 node_modules
 package.json
 package-lock.json
-timer.test.js
-pour.test.js
+*.test.js
