@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advance, createCycle, createTimer, formatTime, getCycleFraction, getCyclePercent,
   getCycleRemaining, getCycleStatus, getFraction, getPercent, getRemaining, getStatus,
-  minutesToMs, pause, pauseCycle, reset, resetCycle, start, startCycle,
+  maxBreakMinutes, minutesToMs, pause, pauseCycle, reset, resetCycle, start, startCycle,
 } from './timer.js';
 
 const MIN = 60_000;
@@ -159,6 +159,14 @@ describe('study and break cycle', () => {
     expect(() => createCycle(S, ms)).toThrow(RangeError);
   });
 
+  it.each([[20, 20], [20, 21], [20, 999], [5, 5]])('rejects a %s minute study with a %s minute break', (study, brk) => {
+    expect(() => createCycle(study * MIN, brk * MIN)).toThrow('shorter than the study time');
+  });
+
+  it('accepts a break one millisecond shorter than the study time', () => {
+    expect(() => createCycle(S, S - 1)).not.toThrow();
+  });
+
   it('drains while studying', () => {
     expect(state(running(), T0 + 5 * MIN)).toMatchObject({ phase: 'study', status: 'running', fraction: 0.75, remaining: 15 * MIN });
   });
@@ -237,5 +245,20 @@ describe('study and break cycle', () => {
     const c = startCycle(createCycle(S), T0);
     expect(state(c, T0 + S + 5 * MIN)).toEqual({ phase: 'study', status: 'finished', fraction: 0, remaining: 0 });
     expect(advance(c, T0 + S + 5 * MIN)).toBe(c);
+  });
+});
+
+describe('maxBreakMinutes', () => {
+  it.each([[180, 179], [25, 24], [20, 19], [5, 4], [2, 1], [1, 0], [2.5, 2]])(
+    'for %s minutes of study the longest break is %s',
+    (study, longest) => expect(maxBreakMinutes(study)).toBe(longest),
+  );
+
+  it('always gives a break that createCycle accepts, and the next minute up is rejected', () => {
+    for (const study of [2, 3, 7, 25, 180]) {
+      const longest = maxBreakMinutes(study);
+      expect(() => createCycle(study * MIN, longest * MIN)).not.toThrow();
+      expect(() => createCycle(study * MIN, (longest + 1) * MIN)).toThrow(RangeError);
+    }
   });
 });

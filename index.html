@@ -16,31 +16,45 @@
       <svg id="pint" viewBox="-142 0 284 346.5" aria-hidden="true">
         <defs>
           <clipPath id="inner-clip"><path id="inner-shape"/></clipPath>
-          <!-- These two are in the moving group's coordinates, where y = 0 is the beer's surface. -->
-          <clipPath id="below-surface"><rect x="-150" y="0" width="300" height="400"/></clipPath>
-          <clipPath id="above-surface"><rect x="-150" y="-400" width="300" height="400"/></clipPath>
-          <linearGradient id="beer-fill">
+          <!-- These two are in the moving group's coordinates, where y = 0 is the beer's surface.
+               They are wide and deep so the beer still fills the glass when it is tilted. -->
+          <clipPath id="below-surface"><rect x="-300" y="0" width="600" height="800"/></clipPath>
+          <clipPath id="above-surface"><rect x="-300" y="-800" width="600" height="800"/></clipPath>
+          <linearGradient id="beer-fill" gradientUnits="userSpaceOnUse" x1="-90" x2="90" y1="0" y2="0">
             <stop offset="0" class="stop-edge"/>
             <stop offset="0.3" class="stop-body"/>
             <stop offset="0.7" class="stop-body"/>
             <stop offset="1" class="stop-edge"/>
           </linearGradient>
         </defs>
-        <path id="handle" class="handle"/>
-        <path id="outer-shape" class="glass"/>
-        <g clip-path="url(#inner-clip)">
-          <g class="level">
-            <g clip-path="url(#above-surface)"><g class="counter-level" id="lacing"></g></g>
-            <rect id="beer" x="-90" y="-1" width="180" height="400" fill="url(#beer-fill)"/>
-            <g clip-path="url(#below-surface)" id="bubbles"></g>
-            <path id="foam" class="foam"/>
+
+        <!-- The glass group tilts during the pour. Inside it, "untilt" turns the beer back
+             so its surface stays level, and "pool-shift" raises it a little so beer collects
+             in the low corner. "relace" turns the foam clinging to the wall back with the glass. -->
+        <g id="glass">
+          <path id="handle" class="handle"/>
+          <path id="outer-shape" class="glass"/>
+          <g clip-path="url(#inner-clip)">
+            <g id="untilt"><g id="pool-shift">
+              <g class="level">
+                <g clip-path="url(#above-surface)"><g class="counter-level"><g id="relace"><g id="lacing"></g></g></g></g>
+                <rect id="beer" x="-300" y="-1" width="600" height="800" fill="url(#beer-fill)"/>
+                <g clip-path="url(#below-surface)" id="bubbles"></g>
+                <path id="foam" class="foam"/>
+              </g>
+            </g></g>
+            <g id="dimples" class="dimples"></g>
           </g>
-          <g id="dimples" class="dimples"></g>
+          <path id="highlight" class="highlight"/>
         </g>
-        <path id="highlight" class="highlight"/>
-        <g id="stream" class="stream">
-          <line class="stream-body" x1="0" x2="0" y1="0" y2="72"/>
-          <line class="stream-flow" x1="0" x2="0" y1="0" y2="72"/>
+
+        <g id="spout" class="spout" hidden>
+          <rect x="-15" y="0" width="30" height="9" rx="3"/>
+          <rect x="-5" y="8" width="10" height="8" rx="1.5"/>
+        </g>
+        <g id="stream" class="stream" hidden>
+          <line class="stream-body"/>
+          <line class="stream-shine"/>
         </g>
         <g id="marks" class="marks"></g>
       </svg>
@@ -81,8 +95,13 @@
             <label class="chip"><input type="radio" name="break" value="5"><span>5</span></label>
             <label class="chip"><input type="radio" name="break" value="10"><span>10</span></label>
             <label class="chip"><input type="radio" name="break" value="15"><span>15</span></label>
+            <label class="chip"><input type="radio" name="break" value="custom"><span>Custom</span></label>
+            <input id="custom-break" type="number" inputmode="numeric" min="1" max="179" step="1" value="5" required
+              aria-label="Custom break minutes, shorter than the study time" aria-invalid="false" hidden>
           </div>
-          <p class="hint">When the glass empties, it pours back up while you rest, then you go again.</p>
+          <p id="break-error" class="error" role="alert" hidden></p>
+          <p id="break-note" class="hint" role="status"></p>
+          <p class="hint">When the glass empties it is topped up with a fresh pour while you rest, then you go again. The break has to be shorter than the study time.</p>
         </fieldset>
         <p id="locked" class="hint" hidden>Pause or reset to change the settings.</p>
 

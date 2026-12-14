@@ -1,22 +1,33 @@
 // Draws the pint and wires up the controls. All time calculations live in timer.js.
 import * as T from './timer.js';
 import { BEERS, GLASSES, halfWidthAt, highlightPath, profilePath } from './drinks.js';
+import { REST_POSE, getPourPose } from './pour.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STORAGE_KEY = 'pint-timer';
 const RIM_GAP = 6; // space between the top of a full head and the rim
 
+// The tilt-and-pour at the start of a break (timeline and easing are in pour.js).
+const PIVOT_Y = 300;   // the glass tilts about a point low on its body, as if held there
+const TILT_DEG = 28;
+const POOL_DEPTH = 30; // how deep the beer gets in the low corner while pouring
+const SPOUT_Y = 16;    // bottom of the tap nozzle
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
 const el = {
   pint: $('pint'), time: $('time'), percent: $('percent'), status: $('status'),
   toggle: $('toggle'), reset: $('reset'), options: $('options'), durations: $('durations'),
   custom: $('custom'), customError: $('custom-error'), locked: $('locked'),
-  breaks: $('breaks'), stream: document.querySelectorAll('.stream line'),
+  breaks: $('breaks'), customBreak: $('custom-break'), breakError: $('break-error'), breakNote: $('break-note'),
 };
 
 const prefs = loadPrefs();
 let cycle = makeCycle();
 let shownKey = null;
+let rig = null;          // where things go when the glass is tilted; built in drawDrink
+let poseWasRest = false;
+let frameRequest = 0;
 
 function makeCycle() {
   const breakMs = prefs.breakMinutes ? T.minutesToMs(prefs.breakMinutes) : null;
@@ -31,7 +42,10 @@ function loadPrefs() {
     const saved = { ...defaults, ...JSON.parse(localStorage.getItem(STORAGE_KEY)) };
     if (!Object.hasOwn(BEERS, saved.beer) || !Object.hasOwn(GLASSES, saved.glass)) return defaults;
     T.minutesToMs(saved.minutes); // throws if out of range
-    if (![0, 5, 10, 15].includes(saved.breakMinutes)) return defaults;
+    const { breakMinutes } = saved;
+    if (!Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes > T.maxBreakMinutes(saved.minutes)) {
+      return defaults;
+    }
     return saved;
   } catch {
     return defaults;
@@ -140,6 +154,80 @@ function drawDrink() {
   drawBubbles(beer);
   drawLacing();
   drawMarks();
+  rig = buildRig();
+}
+
+// ---------- The tilt-and-pour ----------
+
+/** Works out, for the current glass, where it ends up when tilted and where the stream lands. */
+function buildRig() {
+  const { inner, outer } = GLASSES[prefs.glass];
+  const radians = (TILT_DEG * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
+  // Where a point of the glass goes when tilted about the pivot (before moving the glass aside).
+  const turn = (x, y) => ({ x: x * cos - (y - PIVOT_Y) * sin, y: PIVOT_Y + x * sin + (y - PIVOT_Y) * cos });
+  const lowest = (profile) => Math.max(...profile.flatMap(([y, x]) => [turn(x, y).y, turn(-x, y).y]));
+
+  const [rimY, rimHalf] = inner[0];
+  const rimRight = turn(rimHalf, rimY);
+  const rimLeft = turn(-rimHalf, rimY);
+  const shiftX = -Math.max(0, rimRight.x - 128); // lean left so the rim stays on screen
+  const lift = -Math.max(0, lowest(outer) - 343); // keep the base from dipping below the bar
+
+  // The stream drops from the tap, through the opening, onto the lower wall of the glass.
+  const streamX = shiftX + rimLeft.x + 0.62 * (rimRight.x - rimLeft.x);
+  const wall = inner.map(([y, x]) => ({ x: turn(x, y).x + shiftX, y: turn(x, y).y + lift }));
+  let endY = rimLeft.y + lift + 70;
+  for (let i = 0; i < wall.length - 1; i++) {
+    const [a, b] = [wall[i], wall[i + 1]];
+    if (a.x >= streamX && b.x <= streamX && a.x !== b.x) {
+      endY = a.y + ((streamX - a.x) * (b.y - a.y)) / (b.x - a.x);
+      break;
+    }
+  }
+  // How far the beer's surface has to rise for a little to pool in the lowest corner.
+  const poolMax = Math.max(0, beerRange().empty - (lowest(inner) + lift) + POOL_DEPTH);
+  return { shiftX, lift, streamX, endY, poolMax };
+}
+
+/** Where we are in the pour, from how far into the break the timer is. */
+function currentPose(now) {
+  if (reducedMotion.matches || cycle.phase !== 'break') return REST_POSE;
+  const elapsed = (cycle.timer.durationMs - T.getRemaining(cycle.timer, now)) / 1000;
+  return getPourPose(elapsed);
+}
+
+function setTransform(node, value) {
+  if (value) node.setAttribute('transform', value);
+  else node.removeAttribute('transform');
+}
+
+function applyPose(pose) {
+  const n = (value) => value.toFixed(2);
+  const tilt = TILT_DEG * pose.tilt;
+  const lift = rig.lift * pose.tilt;
+  const pool = rig.poolMax * pose.pool;
+  const dy = -lift - pool; // keeps the beer's surface level, and a little above the low corner
+  const turned = pose.tilt > 0;
+  const about = `0 ${PIVOT_Y}`;
+
+  setTransform($('glass'), turned && `translate(${n(rig.shiftX * pose.tilt)} ${n(lift)}) rotate(${n(tilt)} ${about})`);
+  setTransform($('untilt'), turned && `rotate(${n(-tilt)} ${about})`);
+  setTransform($('pool-shift'), (turned || pool > 0) && `translate(0 ${n(dy)})`);
+  setTransform($('relace'), (turned || pool > 0) && `translate(0 ${n(-dy)}) rotate(${n(tilt)} ${about})`);
+  $('marks').style.opacity = n(1 - pose.tilt);
+
+  const top = SPOUT_Y + (rig.endY - SPOUT_Y) * pose.tail;
+  const bottom = SPOUT_Y + (rig.endY - SPOUT_Y) * pose.head;
+  $('stream').toggleAttribute('hidden', bottom - top < 0.5);
+  for (const line of $('stream').children) {
+    for (const [name, value] of [['x1', rig.streamX], ['x2', rig.streamX], ['y1', top], ['y2', bottom]]) {
+      line.setAttribute(name, n(value));
+    }
+  }
+  $('spout').toggleAttribute('hidden', pose.spout === 0);
+  setTransform($('spout'), `translate(${n(rig.streamX)} 0)`);
+  $('spout').style.opacity = n(pose.spout);
 }
 
 // ---------- Rendering the timer ----------
@@ -151,7 +239,7 @@ function statusText(status, phase, round) {
     return { idle: 'Ready to drink', running: 'Going down', paused: 'Paused', finished: 'Glass empty. Time’s up!' }[status];
   }
   if (status === 'idle') return 'Ready to study';
-  const where = phase === 'study' ? `Study, round ${round}` : 'Break, pouring a fresh pint';
+  const where = phase === 'study' ? `Study, round ${round}` : 'Break, topping up your pint';
   return status === 'paused' ? `Paused. ${where}` : where;
 }
 
@@ -166,7 +254,15 @@ function render() {
 
   el.pint.style.setProperty('--surface', `${surface.toFixed(2)}px`);
   el.pint.style.setProperty('--foam-scale', (0.25 + 0.75 * fraction).toFixed(3));
-  for (const line of el.stream) line.setAttribute('y2', surface.toFixed(1)); // pour reaches the beer
+
+  const pose = currentPose(now);
+  const resting = pose === REST_POSE;
+  if (!resting || !poseWasRest) applyPose(pose);
+  poseWasRest = resting;
+  // Smooth frames while the glass is moving; the 100 ms timer is enough the rest of the time.
+  if (!resting && status === 'running' && !frameRequest) {
+    frameRequest = requestAnimationFrame(() => { frameRequest = 0; render(); });
+  }
   el.time.textContent = time;
   el.percent.textContent = `${T.getCyclePercent(cycle, now)}%`;
 
@@ -215,11 +311,46 @@ function readMinutes() {
   return Number(isCustom ? el.custom.value : choice);
 }
 
+/**
+ * Returns the chosen break in minutes (0 for none), or null (with an error shown) if the
+ * custom value is invalid. The break always has to be shorter than the study time, so
+ * choices that don't fit are greyed out, and a chosen one that stops fitting is switched off.
+ */
+function readBreak(studyMinutes) {
+  const radios = [...el.options.elements.break];
+  const off = radios.find((radio) => radio.value === '0');
+  const max = studyMinutes === null ? T.MAX_MINUTES - 1 : T.maxBreakMinutes(studyMinutes);
+  for (const radio of radios) {
+    if (radio === off) continue;
+    radio.disabled = (radio.value === 'custom' ? T.MIN_MINUTES : Number(radio.value)) > max;
+  }
+
+  let checked = radios.find((radio) => radio.checked);
+  el.breakNote.textContent = '';
+  if (checked.disabled) {
+    off.checked = true;
+    checked = off;
+    el.breakNote.textContent = 'Break switched off: it has to be shorter than the study time.';
+  }
+
+  const isCustom = checked.value === 'custom';
+  el.customBreak.hidden = !isCustom;
+  el.customBreak.max = String(Math.max(max, T.MIN_MINUTES));
+  const valid = !isCustom || el.customBreak.validity.valid;
+  el.breakError.hidden = valid;
+  el.breakError.textContent = valid ? '' : `Enter a whole number of minutes from 1 to ${max}, so it is shorter than the study time.`;
+  el.customBreak.setAttribute('aria-invalid', String(!valid));
+  if (valid) el.customBreak.removeAttribute('aria-describedby');
+  else el.customBreak.setAttribute('aria-describedby', 'break-error');
+  if (!valid) return null;
+  return Number(isCustom ? el.customBreak.value : checked.value);
+}
+
 /** Applies the chosen study and break times. Returns false if they are invalid. */
 function applySettings() {
   const minutes = readMinutes();
-  if (minutes === null) return false;
-  const breakMinutes = Number(el.options.elements.break.value);
+  const breakMinutes = readBreak(minutes); // also keeps the break choices in step with the study time
+  if (minutes === null || breakMinutes === null) return false;
   const studyMs = T.minutesToMs(minutes);
   const breakMs = breakMinutes ? T.minutesToMs(breakMinutes) : null;
   if (studyMs === cycle.studyMs && breakMs === cycle.breakMs) return true; // keep a paused timer's progress
@@ -239,7 +370,7 @@ el.toggle.addEventListener('click', () => {
     cycle = T.pauseCycle(cycle, now);
   } else {
     if (!applySettings()) {
-      el.custom.focus();
+      document.querySelector('input[aria-invalid="true"]')?.focus();
       return;
     }
     if (T.getCycleStatus(cycle, now) === 'finished') {
@@ -261,7 +392,7 @@ el.reset.addEventListener('click', () => {
 for (const group of [el.durations, el.breaks]) {
   group.addEventListener('change', (event) => {
     applySettings();
-    if (event.target.value === 'custom') el.custom.select();
+    if (event.target.value === 'custom') (group === el.breaks ? el.customBreak : el.custom).select();
   });
 }
 
@@ -323,8 +454,10 @@ buildPickers();
 const isPreset = [...el.options.elements.duration].some((radio) => radio.value === String(prefs.minutes));
 if (!isPreset) el.custom.value = prefs.minutes;
 el.options.elements.duration.value = isPreset ? String(prefs.minutes) : 'custom';
-el.options.elements.break.value = String(prefs.breakMinutes);
-readMinutes();
+const isBreakPreset = [...el.options.elements.break].some((radio) => radio.value === String(prefs.breakMinutes));
+if (!isBreakPreset) el.customBreak.value = prefs.breakMinutes;
+el.options.elements.break.value = isBreakPreset ? String(prefs.breakMinutes) : 'custom';
+readBreak(readMinutes());
 drawDrink();
 render();
 

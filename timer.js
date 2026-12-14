@@ -76,9 +76,18 @@ export function formatTime(ms) {
 // glass pours back up), forever. With no break (breakMs = null) it is just the
 // plain timer above and stops at empty. Still no DOM and no clock of its own.
 
+/** The longest whole-minute break that is still shorter than the study time (0 means none fits). */
+export function maxBreakMinutes(studyMinutes) {
+  return Math.max(0, Math.ceil(studyMinutes) - 1);
+}
+
 export function createCycle(studyMs, breakMs = null) {
-  if (breakMs !== null && (!Number.isFinite(breakMs) || breakMs <= 0)) {
-    throw new RangeError('Break must be a positive number of milliseconds');
+  if (breakMs !== null) {
+    if (!Number.isFinite(breakMs) || breakMs <= 0) {
+      throw new RangeError('Break must be a positive number of milliseconds');
+    }
+    // Always shorter than the study time, whatever the caller does.
+    if (breakMs >= studyMs) throw new RangeError('Break must be shorter than the study time');
   }
   return { studyMs, breakMs, phase: 'study', rounds: 0, timer: createTimer(studyMs) };
 }
